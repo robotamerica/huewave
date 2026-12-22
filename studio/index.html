@@ -19,7 +19,10 @@
     </div>
     <div class="skymid" aria-hidden="true"><span id="tune"></span></div>
     <div class="skybot">
-      <div id="moods" class="moods" role="group" aria-label="mood"></div>
+      <div class="moodrow">
+        <button id="pick" class="ink" aria-label="pick a colour" title="pick a colour"><i></i></button>
+        <div id="moods" class="moods" role="group" aria-label="mood"></div>
+      </div>
       <div class="hexrow">
         <input id="hex" class="ink" maxlength="7" spellcheck="false" autocomplete="off" aria-label="hex colour">
         <input id="sat" type="range" min="0" max="100" aria-label="saturation">
@@ -59,6 +62,12 @@
   <div class="row"><button id="newDraft">new page</button><button id="saveDraft">keep a copy</button><a class="door" href="../">see the wall</a></div>
   <h3>on this device</h3><div id="drafts" class="strips"></div>
   <h3>on the blog</h3><div id="feed" class="strips"></div>
+</dialog>
+
+<dialog id="paint">
+  <header><h2>pick a colour</h2><button data-close>done</button></header>
+  <div id="chart" class="chart"></div>
+  <label class="any">any colour <input id="any" type="color"></label>
 </dialog>
 
 <dialog id="postDlg">

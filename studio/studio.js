@@ -426,6 +426,18 @@
   $("#untrace").onclick = clearTrace;
   $("#moves").onclick = () => take(!taking);
   $("#unmove").onclick = () => clearMoves(Object.keys(lanes()));
+  function paint(hex, live) {
+    if (!linked) { linked = true; store.set("linked", true); press($("#link"), true); }
+    setHex(hex, live); skyDirty = true; $("#any").value = S.hex;
+    $("#chart").querySelectorAll("button").forEach(b => press(b, b.dataset.hex === S.hex));
+  }
+  const SHADES = [.84, .68, .54, .38, .2];
+  const chip = hex => { const t = HW.tuningFor(hex), b = el("button", { "data-hex": hex, "aria-label": hex + ", " + t.base.slice(0, -1) + " " + t.mode.replace("_", " "), onclick() { paint(hex); if (!player.playing) hear(); } }); b.style.background = hex; return b; };
+  const keyOf = hex => { const t = HW.tuningFor(hex); return t.base.slice(0, -1) + " " + t.mode.replace("_", " "); };
+  $("#chart").append(...Array.from({ length: 12 }, (_, i) => { const row = SHADES.map(l => HW.hslToHex(i / 12, .86, l)); return el("div", {}, el("span", {}, keyOf(row[2])), ...row.map(chip)); }),
+    ...[["#f2f2f0", "#d6d6d2", "#a8a8a4"], ["#6e6e6c", "#3a3a3c", "#121214"]].map(g => { const d = el("div", {}, el("span", {}, keyOf(g[1])), ...g.map(chip)); return d; }));
+  $("#pick").onclick = () => { $("#any").value = S.hex; $("#chart").querySelectorAll("button").forEach(b => press(b, b.dataset.hex === S.hex)); $("#paint").showModal(); };
+  $("#any").oninput = e => paint(e.target.value, true); $("#any").onchange = e => { paint(e.target.value); if (!player.playing) hear(); };
   const KEYS = "asdfghjkl;'", KEYS2 = "qwertyuiop[]";
   addEventListener("keydown", e => {
     if (e.target.matches("input:not([type=range]),textarea,select") || document.querySelector("dialog[open]")) return;

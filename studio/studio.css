@@ -28,7 +28,7 @@ button:disabled{opacity:.35;cursor:default}
 .skytop>*,.skybot button,.skybot input{pointer-events:auto}
 .skytop{top:max(12px,env(safe-area-inset-top));display:flex;align-items:center;gap:8px;justify-content:space-between}
 .skymid{top:44%;transform:translateY(-50%);text-align:center;font-size:clamp(30px,8vw,58px);line-height:1.05;letter-spacing:-.05em;font-weight:700;opacity:.88}
-.skybot{bottom:12px;display:grid;gap:10px}
+.skybot{bottom:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .ink{border-color:color-mix(in srgb,var(--ink) 45%,transparent);color:var(--ink);background:none;border-radius:3px}
 .ink.solid,.ink[aria-pressed="true"]{background:var(--ink);color:var(--hue);border-color:var(--ink)}
 input.ink{border:1px solid color-mix(in srgb,var(--ink) 45%,transparent);min-height:38px;padding:0 9px}
@@ -39,7 +39,17 @@ input[type=date].ink{border-color:transparent;text-align:center;color-scheme:lig
 .hexrow button{white-space:nowrap;padding:0 9px}
 #untrace{font-size:18px;min-width:38px;padding:0}
 #sat{flex:1;min-width:36px;--fill:var(--ink)}
-.moods{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;margin:0 -14px;padding:0 14px}
+.moodrow{display:flex;align-items:center;gap:8px;pointer-events:auto}
+#pick{flex:none;width:42px;min-height:42px;padding:6px}
+#pick i{display:block;height:28px;background:conic-gradient(#ffc400 25%,#1ea0ff 0 50%,#31c46a 0 75%,#ff3b4b 0)}
+.chart{display:grid;gap:2px}
+.chart>div{display:grid;grid-template-columns:13ch repeat(5,1fr);align-items:center;gap:2px}
+.chart span{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chart button{border:0;border-radius:0;min-height:36px;padding:0}
+.chart button[aria-pressed="true"]{outline:3px solid var(--fg);outline-offset:-6px}
+.any{display:flex;align-items:center;justify-content:space-between;margin-top:14px;min-height:44px;color:var(--dim)}
+.any input{width:96px;height:40px;padding:0;border:1px solid var(--line);background:none;cursor:pointer}
+.moods{min-width:0;flex:1;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;margin-right:-14px;padding-right:14px}
 .moods::-webkit-scrollbar{display:none}
 .moods button{border-color:transparent;font-size:21px;min-width:42px;padding:0;flex:none;opacity:.72}
 .moods button[aria-pressed="true"]{background:none;border-color:var(--ink);opacity:1}
