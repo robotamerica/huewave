@@ -107,7 +107,7 @@
     try { loopPlayer && loopPlayer.mute(muted); } catch {}
     if(master && ctx){ const t=ctx.currentTime; try{ master.gain.cancelScheduledValues(t); master.gain.linearRampToValueAtTime(muted?0.0:0.96, t+0.06);}catch{} }
     localStorage.setItem("huewave/muted", JSON.stringify(muted));
-    const icon=$("#muteBtn svg"); if(icon) icon.style.opacity=muted?0.5:1;
+    const icon=$("#muteBtn svg"); if(icon) icon.closest("button").classList.toggle("off", muted);
   }
   setMuted(muted);
 
@@ -665,24 +665,21 @@
 
   // ---------- Tile factory ----------
   const grid=$("#grid");
+  const lum = hex => { const n=parseInt(hex.slice(1),16), f=v=>{ v/=255; return v<=.04045?v/12.92:((v+.055)/1.055)**2.4; }; return .2126*f(n>>16&255)+.7152*f(n>>8&255)+.0722*f(n&255); };
+  const inkFor = hex => lum(hex) < .18 ? "#f5f3ea" : "#0b0b0c";
+  function family(hex){ const {h,s,l}=HW.hexToHsl(hex); if(l<.18||s<.14) return "k"; const d=h*360; return d<22||d>=335?"r":d<72?"y":d<168?"g":d<255?"b":"p"; }
+
   function makeTile(post, idx){
-    const tile=document.createElement("article"); tile.className="tile"; tile.dataset.idx=String(idx); tile.dataset.hex=post.hex; tile.dataset.date=post.date;
-    const sw=document.createElement("div"); sw.className="swatch"; sw.style.background=post.hex;
-    const play=document.createElement("div"); play.className="play"; play.innerHTML=PLAY_SVG; sw.appendChild(play);
-    const meta=document.createElement("div"); meta.className="meta";
-    const dEl=document.createElement("div"); dEl.className="date"; dEl.textContent=post.date;
-    const hEl=document.createElement("div"); hEl.className="hex"; hEl.textContent=post.hex.toUpperCase();
-    meta.append(dEl,hEl);
-
-    if (Array.isArray(post.moods) && post.moods.length){ const m=document.createElement("div"); m.className="moods"; m.textContent=post.moods.join(" "); sw.appendChild(m); }
-    if (post.note){ const n=document.createElement("p"); n.className="note"; n.textContent=post.note; tile._note=n; }
-
-    // Pointer highlight
-    sw.addEventListener("pointermove", (e)=>{
-      const rect = sw.getBoundingClientRect();
-      sw.style.setProperty("--x", ((e.clientX-rect.left)/rect.width*100).toFixed(2)+"%");
-      sw.style.setProperty("--y", ((e.clientY-rect.top)/rect.height*100).toFixed(2)+"%");
-    });
+    const tile=document.createElement("article"); tile.className="tile"+(idx===0?" latest":""); tile.dataset.idx=String(idx); tile.dataset.hex=post.hex; tile.dataset.date=post.date; tile.dataset.family=family(post.hex);
+    const sw=document.createElement("button"); sw.type="button"; sw.className="swatch"; sw.style.background=post.hex; tile.style.setProperty("--ink", inkFor(post.hex));
+    sw.setAttribute("aria-label", post.date+" "+post.hex); sw.title=post.date;
+    const day=document.createElement("time"); day.className="day"; day.dateTime=post.date; day.textContent=idx===0 ? post.date.replace(/-/g,"·") : String(+post.date.slice(8));
+    const play=document.createElement("span"); play.className="play"; play.setAttribute("aria-hidden","true"); play.innerHTML=PLAY_SVG;
+    const hx=document.createElement("span"); hx.className="hex"; hx.textContent=post.hex.toLowerCase();
+    const mood=document.createElement("span"); mood.className="moods"; mood.textContent=Array.isArray(post.moods)?post.moods.join(" "):"";
+    sw.append(day, play);
+    if (post.note){ const n=document.createElement("span"); n.className="note"; n.textContent=post.note; sw.append(n); }
+    sw.append(hx, mood);
 
     sw.addEventListener("click", async ()=>{
       if (playBusy) return;
@@ -693,8 +690,10 @@
         if(current.tile===tile){
           await stopAudio();
           resetAllTilesUI();
+          hush();
           return;
         }
+        hush();
         if(current.tile) setTilePlaying(current.tile,false);
         await stopAudio();
         resetAllTilesUI();
@@ -702,12 +701,67 @@
         await startTile(tile, post);
         setTilePlaying(tile,true);
         current.tile = tile;
+        wake(tile, post);
       } finally {
         playBusy = false;
       }
     });
 
-    tile.append(sw, meta); if (tile._note) tile.append(tile._note); return tile;
+    tile.append(sw); return tile;
+  }
+
+  function paintWall(posts){
+    grid.replaceChildren(); let month=posts[0] ? posts[0].date.slice(0,7) : "";
+    posts.forEach((p,i)=>{
+      const m=p.date.slice(0,7);
+      if (i && (m!==month || i===1)){ const d=document.createElement("h2"); d.className="month"; const l=document.createElement("span"); l.append(m.slice(0,4), document.createElement("br"), m.slice(5)); d.append(l); d.dataset.month=m; grid.append(d); }
+      month=m; grid.append(makeTile(p,i));
+    });
+    sift(only);
+  }
+
+  // ---------- the key filters the wall by mood colour ----------
+  let only = null;
+  function sift(f){
+    only=f; grid.classList.toggle("sifted", !!f);
+    grid.querySelectorAll(".tile").forEach(t=>{ t.hidden = !!f && t.dataset.family!==f; });
+    grid.querySelectorAll(".month").forEach(h=>{ let n=h.nextElementSibling, any=false; while(n && !n.classList.contains("month")){ if(!n.hidden){ any=true; break; } n=n.nextElementSibling; } h.hidden=!any; });
+    document.querySelectorAll("#keyDialog .cell").forEach(c=>c.setAttribute("aria-pressed", String(c.dataset.family===f)));
+    $("#keyBtn")?.classList.toggle("on", !!f);
+  }
+  document.querySelectorAll("#keyDialog .cell").forEach(c=>c.addEventListener("click", ()=>{ sift(only===c.dataset.family ? null : c.dataset.family); $("#keyDialog").close(); scrollTo({top:0}); }));
+
+  // ---------- shapes that move with the sound ----------
+  const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  let show=null;
+  function hush(){ if(!show) return; cancelAnimationFrame(show.raf); show.canvas.remove(); if(loopPlayer) loopPlayer.onnote=null; show=null; }
+  function wake(tile, post){
+    hush(); if (calm || !window.HW) return;
+    const canvas=document.createElement("canvas"); canvas.setAttribute("aria-hidden","true"); tile.querySelector(".swatch").prepend(canvas);
+    const x=canvas.getContext("2d"), c=HW.hexToHsl(post.hex), lift=c.l>.55?-.2:.2, me=show={canvas, raf:0, marks:[]};
+    const loop=!!post.loop, clock=()=> loop ? loopPlayer.ctx.currentTime : performance.now()/1000;
+    if (loop) loopPlayer.onnote=n=>{ me.marks.push(n); if(me.marks.length>160) me.marks.splice(0,60); };
+    const beat=30/clamp(post.bpm||84,40,220); let n=0, next=clock();
+    const draw=()=>{
+      if (show!==me) return; me.raf=requestAnimationFrame(draw);
+      if (current.tile!==tile){ hush(); return; }
+      const t=clock();
+      if (!loop) while(next<=t){ const drum=n%4===0; me.marks.push({time:next, drum, track:drum?0:3+n%2, row:Math.floor(HW.hash(n%(post.steps||16), parseInt(post.hex.slice(1),16))*(drum?8:15)), vel:.8}); if(n%8===2) me.marks.push({time:next,track:2,row:n%7,vel:.6}); n++; next+=beat; if(t-next>2) next=t; }
+      const w=canvas.clientWidth, h=canvas.clientHeight, d=Math.min(2,devicePixelRatio||1), W=Math.round(w*d), H=Math.round(h*d); if(canvas.width!==W||canvas.height!==H){ canvas.width=W; canvas.height=H; }
+      x.setTransform(d,0,0,d,0,0); x.clearRect(0,0,w,h); const size=Math.min(w,h)/330;
+      me.marks=me.marks.filter(m=>t-m.time<1.8);
+      for (const m of me.marks){
+        const age=t-m.time; if(age<0) continue; const k=age/1.8, fade=Math.pow(1-k,2)*m.vel;
+        if (m.drum){ x.fillStyle=HW.hslToHex(c.h,c.s,clamp(c.l+lift*.8,0,1)); x.globalAlpha=fade*.55; const bw=w/8, sh=h*(.1+.5*fade); x.fillRect(m.row*bw,h-sh,bw-1,sh); }
+        else {
+          x.globalAlpha=fade*.8; x.strokeStyle=x.fillStyle=HW.hslToHex(c.h+(m.track-2)*.05, clamp(c.s+.1,0,1), clamp(c.l+lift*(m.track%2?1:1.4),.04,.97));
+          x.beginPath(); x.arc(w*(.1+.8*((m.row*.137+m.track*.27)%1)), h*(.86-.72*clamp((m.row+m.track*2)/20,0,1)), (m.track===1?46:m.track===2?74:20)*size*(1+k*2.4), 0, 7);
+          if (m.track>2) x.fill(); else { x.lineWidth=(2+fade*9)*size; x.stroke(); }
+        }
+      }
+      x.globalAlpha=1;
+    };
+    draw();
   }
 
   // ---------- Load posts & render ----------
@@ -718,7 +772,7 @@
         .map(p=>({ date:p.date||todayISO(), hex:p.hex, base:p.base, mode:p.mode, bpm:p.bpm, steps:p.steps, octaves:p.octaves, waveform:p.waveform, swing:p.swing, drive:p.drive, crush:p.crush, dust:p.dust, kit:p.kit, engine:p.engine, id:p.id, moods:p.moods, note:p.note, loop:p.loop }))
         .filter(p=>/^#[0-9a-fA-F]{6}$/.test(p.hex))
         .sort((a,b)=> (a.date<b.date)?1:-1);
-      posts.forEach((p,i)=> grid.appendChild(makeTile(p,i)));
+      paintWall(posts);
     })
     .catch(()=>{});
 
@@ -727,7 +781,7 @@
     const POLL=60; let tag=null;
     async function headTag(){ try{ const r=await fetch("data.json",{method:"HEAD",cache:"no-store"}); return r.headers.get("etag") || r.headers.get("last-modified") || String(Math.random()); }catch{return null;} }
     async function load(){ const r=await fetch("data.json?v="+Date.now(),{cache:"no-store"}); const d=await r.json(); return (d.posts||[]).filter(p=>/^#[0-9a-fA-F]{6}$/.test(p.hex)).map(p=>({ date:p.date||todayISO(), hex:p.hex, base:p.base, mode:p.mode, bpm:p.bpm, steps:p.steps, octaves:p.octaves, waveform:p.waveform, swing:p.swing, drive:p.drive, crush:p.crush, dust:p.dust, kit:p.kit, engine:p.engine, id:p.id, moods:p.moods, note:p.note, loop:p.loop })).sort((a,b)=> (a.date<b.date)?1:-1); }
-    async function rerender(posts){ try{ await stopAudio(); }catch{} while(grid.firstChild) grid.removeChild(grid.firstChild); posts.forEach((p,i)=> grid.appendChild(makeTile(p,i))); }
+    async function rerender(posts){ hush(); try{ await stopAudio(); }catch{} paintWall(posts); }
     async function poll(){ const t=await headTag(); if(!t) return; if(tag===null){ tag=t; return;} if(t!==tag){ try{ const posts=await load(); await rerender(posts); tag=t; }catch{} } }
     setInterval(poll, POLL*1000); setTimeout(poll, 5000);
   })();

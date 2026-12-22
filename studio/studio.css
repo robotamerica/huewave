@@ -125,6 +125,7 @@ dialog::backdrop{background:#000a}
 dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 dialog h2{font-size:20px;margin:0;letter-spacing:-.03em}
 dialog h3{font-size:13px;font-weight:400;color:var(--dim);margin:18px 0 6px}
+.door{color:var(--fg);min-height:38px;display:flex;align-items:center;padding:0 6px;text-underline-offset:4px}
 .strips{display:grid;gap:1px}
 .strips .strip{display:flex}
 .strips button.load{flex:1;display:flex;justify-content:space-between;align-items:center;border:0;border-radius:0;min-height:44px}
