@@ -65,7 +65,11 @@
     const hx = $("#hex"); if (document.activeElement !== hx) hx.value = S.hex;
     const { s } = HW.hexToHsl(S.hex); $("#sat").value = s * 100; fill($("#sat"));
     $("#date").value = S.date; $("#tune").textContent = S.loop.base.replace(/-?\d+$/, "") + " " + S.loop.mode.replace("_", " ");
+    $("#untrace").hidden = !S.loop.stroke;
     if (app) app.tint(S.hex);
+  }
+  function clearTrace() {
+    delete S.loop.stroke; strokeNow = null; shown = ""; sound(); commit(); tint(); syncSky(); skyDirty = true; if (tab === "air") drawPanel(); toast("drawing cleared");
   }
   const fill = i => i.style.setProperty("--v", ((i.value - i.min) / (i.max - i.min) * 100) + "%");
   function drawMoods() {
@@ -95,7 +99,7 @@
   let steps = [];
   player.onstep = (n, time, sc) => {
     steps.push([n, time, sc]);
-    if (tracing && strokeNow) { const len = S.loop.bar * S.loop.bars * 2; if (!S.loop.stroke || S.loop.stroke.length !== len) S.loop.stroke = Array.from({ length: len }, () => [.5, .5]); S.loop.stroke[n % len] = strokeNow; }
+    if (tracing && strokeNow) { const len = S.loop.bar * S.loop.bars * 2; if (!S.loop.stroke || S.loop.stroke.length !== len) S.loop.stroke = Array.from({ length: len }, () => [.5, .5]); S.loop.stroke[n % len] = strokeNow; $("#untrace").hidden = false; }
   };
   let nowStep = -1, nowScene = "A", shown = "";
   const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -230,7 +234,7 @@
         el("h4", {}, "chord changes, one per bar"),
         el("div", { class: "prog" }, ...l.prog.map((d, i) => choose("bar " + (i + 1), ["1", "2", "3", "4", "5", "6", "7"].map((n, j) => [j, n]), d, v => l.prog[i] = +v)),
           l.prog.length < 8 ? el("button", { "aria-label": "add a bar", onclick() { l.prog.push(0); commit(); drawPanel(); } }, "+") : null, l.prog.length > 1 ? el("button", { "aria-label": "remove a bar", onclick() { l.prog.pop(); commit(); drawPanel(); } }, "−") : null),
-        l.stroke ? el("div", { class: "row", style: "margin-top:16px" }, el("button", { onclick() { delete l.stroke; shown = ""; sound(); commit(); tint(); skyDirty = true; drawPanel(); } }, "erase colour trace")) : "");
+        l.stroke ? el("div", { class: "row", style: "margin-top:16px" }, el("button", { onclick: clearTrace }, "erase colour trace")) : "");
     },
     words(p, t) {
       const box = el("textarea", { id: "words", spellcheck: false, value: toText(t, scene) }), msg = el("p", { class: "hint" }, t.eng === "drums" ? "x hit, o soft, . rest. add ?50 for chance, *3 for a roll" : "0 is the root. 0,2,4 stacks notes, _ holds. add ?50 for chance, *3 for a roll");
@@ -361,6 +365,7 @@
   $("#date").onchange = e => { S.date = e.target.value || today(); commit(); };
   $("#link").onclick = () => { linked = !linked; store.set("linked", linked); press($("#link"), linked); if (linked) setHex(S.hex); };
   $("#trace").onclick = async () => { tracing = !tracing; press($("#trace"), tracing); if (tracing) { if (!player.playing) await toggle(); toast("draw on the colour while it plays"); } };
+  $("#untrace").onclick = clearTrace;
   const KEYS = "asdfghjkl;'", KEYS2 = "qwertyuiop[]";
   addEventListener("keydown", e => {
     if (e.target.matches("input:not([type=range]),textarea,select") || document.querySelector("dialog[open]")) return;

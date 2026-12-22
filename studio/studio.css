@@ -36,7 +36,8 @@ input[type=date].ink{border-color:transparent;text-align:center;color-scheme:lig
 #hex{width:calc(7ch + 20px);flex:none}
 .hexrow{display:flex;gap:8px;align-items:center}
 .hexrow button{white-space:nowrap;padding:0 9px}
-#sat{flex:1;min-width:50px;--fill:var(--ink)}
+#untrace{font-size:18px;min-width:38px;padding:0}
+#sat{flex:1;min-width:36px;--fill:var(--ink)}
 .moods{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;margin:0 -14px;padding:0 14px}
 .moods::-webkit-scrollbar{display:none}
 .moods button{border-color:transparent;font-size:21px;min-width:42px;padding:0;flex:none;opacity:.72}
@@ -140,6 +141,9 @@ details p{color:var(--dim)}
   .growrow .big{padding:0 13px}
   .growrow select{width:78px;padding:0 7px}
   #link{font-size:12px}
+  .hexrow{gap:6px}
+  .hexrow button{padding:0 6px}
+  #untrace{min-width:34px;padding:0}
   .transport{flex-wrap:wrap}
   #song{order:9;flex:1 0 100%}
   #songBtn{margin-right:auto}

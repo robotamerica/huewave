@@ -224,6 +224,7 @@
       if (sk !== this.sig.s) { this.sig.s = sk; this.space.buffer = spaceBuf(this.ctx, fx.size); }
       this.bright = l;
       this.set(this.light.frequency, HW.lightHz(l));
+      if (!loop.stroke) this.set(this.spaceOut.gain, .9);
       const beat = 60 / loop.bpm;
       this.set(this.eL.delayTime, Math.min(1.9, beat * fx.time)); this.set(this.eR.delayTime, Math.min(1.9, beat * fx.time));
       this.set(this.eFb.gain, clamp(fx.feedback, 0, .92));
