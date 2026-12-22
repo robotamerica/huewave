@@ -62,14 +62,14 @@
 </dialog>
 
 <dialog id="postDlg">
-  <header><h2>post</h2><button data-close>close</button></header>
+  <header><h2 id="postTitle">post</h2><button data-close>close</button></header>
   <div id="postCard" class="postcard"><span id="postMood"></span><span id="postDate"></span></div>
-  <textarea id="note" rows="4" maxlength="600" placeholder="a line about today"></textarea>
-  <label class="check"><input type="checkbox" id="share"> show these words on the blog</label>
-  <div class="row"><button id="publish" class="big">post to huewave</button><button id="unpublish" hidden>remove from blog</button></div>
+  <textarea id="note" class="own" rows="4" maxlength="600" placeholder="a line about today"></textarea>
+  <label class="check own"><input type="checkbox" id="share"> show these words on the blog</label>
+  <div class="row own"><button id="publish" class="big">post to huewave</button><button id="unpublish" hidden>remove from blog</button></div>
   <p id="pubMsg" class="msg"></p>
-  <div class="row"><button id="wav">save sound (.wav)</button><button id="copyJson">copy post data</button></div>
-  <details id="setup"><summary>github connection</summary>
+  <div class="row"><button id="wav">save sound (.wav)</button><button id="copyJson" class="own">copy post data</button></div>
+  <details id="setup" class="own"><summary>github connection</summary>
     <label>repo <input id="repo" spellcheck="false" autocomplete="off"></label>
     <label>branch <input id="branch" spellcheck="false" autocomplete="off"></label>
     <label>token <input id="token" type="password" autocomplete="off"></label>

@@ -71,3 +71,8 @@ Otherwise, here is how the sound works based on the data.json file in coordinati
       - loop.seed       → chance falls the same way for every listener
       - moods, note     → optional emoji and words shown on the tile
       - loop.moves      → recorded sliders, mutes, bends, and scene changes: lanes of [step, value]
+
+    Who can post
+
+    /studio/ is a play-only instrument for visitors. Posting tools appear in the android app, on any
+    device with a saved GitHub token, or at /studio/#keeper to add one. Only the token can write.

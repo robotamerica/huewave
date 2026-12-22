@@ -454,12 +454,14 @@
   document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 
   // ---------- posting ----------
+  // guests get the instrument. the token is the real lock: without it GitHub refuses every write.
   const conf = () => ({ repo: "robotamerica/huewave", branch: "main", token: "", ...store.get("github", {}) });
   const b64 = s => { const b = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < b.length; i += 8192) o += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(o); };
   const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
   function writeFeed(posts) { return "{\n  \"posts\": [\n" + posts.map(p => "    " + (p.loop ? JSON.stringify(p) : JSON.stringify(p, null, 2).replace(/\n/g, "\n    "))).join(",\n") + "\n  ]\n}\n"; }
   function outgoing() { const o = { id: S.id, date: S.date, hex: S.hex, v: 2, bpm: S.loop.bpm, base: S.loop.base, mode: S.loop.mode }; if (S.moods.length) o.moods = S.moods; if (S.share && S.note.trim()) o.note = S.note.trim(); o.loop = HW.pack(S.loop); return o; }
   async function github(change, message) {
+    if (!owner) throw Error("This version is just for playing.");
     const c = conf(); if (!c.token) { $("#setup").open = true; throw Error("Add a GitHub token below first."); }
     const url = `https://api.github.com/repos/${c.repo}/contents/data.json`, h = { Authorization: "Bearer " + c.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
     for (let i = 0; ; i++) {
@@ -475,6 +477,10 @@
   async function send(btn, change, message, done) {
     const m = $("#pubMsg"); btn.disabled = true; m.textContent = "sending…"; try { await github(change, message); done(); } catch (e) { m.textContent = e instanceof TypeError ? "Couldn't reach GitHub. Your page is kept on this device, so you can post it later." : e.message; keep(JSON.parse(serial())); } btn.disabled = false;
   }
+  const owner = !!app || !!conf().token || location.hash === "#keeper";
+  document.body.classList.toggle("guest", !owner);
+  if (!owner) { $("#postBtn").textContent = "keep"; $("#postTitle").textContent = "keep"; }
+  addEventListener("hashchange", () => location.reload());
   $("#postBtn").onclick = () => { $("#note").value = S.note; $("#share").checked = S.share; $("#postMood").textContent = S.moods.join(" "); $("#postDate").textContent = S.date; $("#pubMsg").textContent = ""; $("#publish").textContent = S.live ? "update on huewave" : "post to huewave"; $("#unpublish").hidden = !S.live; const c = conf(); $("#repo").value = c.repo; $("#branch").value = c.branch; $("#token").value = c.token; $("#setup").open = !c.token; $("#postDlg").showModal(); };
   $("#note").oninput = e => S.note = e.target.value; $("#note").onchange = commit; $("#share").onchange = e => { S.share = e.target.checked; commit(); };
   $("#publish").onclick = e => { const o = outgoing(); if (!o.loop.tracks.some(t => t.notes && Object.keys(t.notes).length)) { $("#pubMsg").textContent = "This page is silent. Grow or draw something first."; return; } send(e.target, ps => { const i = ps.findIndex(p => p.id === o.id); if (i >= 0) ps[i] = o; else ps.unshift(o); return ps; }, `${o.date} ${o.hex}`, () => { S.live = true; commit(); keep(JSON.parse(serial())); $("#publish").textContent = "update on huewave"; $("#unpublish").hidden = false; $("#pubMsg").textContent = "Posted. The blog refreshes once GitHub finishes publishing it."; }); };
