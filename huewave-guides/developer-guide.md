@@ -1,6 +1,6 @@
 # Huewave — Manual & Developer Guide
 
-**Project:** huewave.xyz  
+**Project:** https://robotamerica.github.io/huewave/  
 **Audience:** Non-engineers and engineers alike; teaches operation, editing, and extension from first principles.  
 **Scope:** How the site works (HTML/CSS/JS/JSON), how to post and maintain, and how to open up the synth engine (Web Audio now; Tone.js path included).
 
