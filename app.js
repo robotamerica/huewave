@@ -104,6 +104,7 @@
 
   function setMuted(v){
     muted=!!v;
+    try { loopPlayer && loopPlayer.mute(muted); } catch {}
     if(master && ctx){ const t=ctx.currentTime; try{ master.gain.cancelScheduledValues(t); master.gain.linearRampToValueAtTime(muted?0.0:0.96, t+0.06);}catch{} }
     localStorage.setItem("huewave/muted", JSON.stringify(muted));
     const icon=$("#muteBtn svg"); if(icon) icon.style.opacity=muted?0.5:1;
@@ -199,7 +200,7 @@
       real[n]=0; imag[n]=a;
     }
     o.setPeriodicWave(ctx.createPeriodicWave(real, imag, {disableNormalization:false}));
-    o.frequency.value=f;
+    o.frequency.value=freq;
     return regE(o);
   }
 
@@ -548,9 +549,27 @@
   let current={tile:null, timer:null, stops:[]};
 
   // ---------- Stop (both engines) ----------
+  // ---------- v2 posts: composed loops from the studio ----------
+  let loopPlayer = null;
+  function stopLoop(){ if (loopPlayer && loopPlayer.playing) loopPlayer.stop(); }
+  async function startLoop(tile, post){
+    if (!loopPlayer) loopPlayer = new HW.Player();
+    loopPlayer.mute(muted);
+    loopPlayer.load(HW.normalize(post.loop), post.hex);
+    const sw = tile.querySelector(".swatch"), stroke = loopPlayer.loop.stroke;
+    loopPlayer.onstep = stroke ? (n, time) => {
+      const wait = Math.max(0, (time - loopPlayer.ctx.currentTime) * 1000);
+      setTimeout(() => { if (current.tile === tile) sw.style.background = HW.strokeColor(post.hex, stroke[n % stroke.length]); }, wait);
+    } : null;
+    await loopPlayer.play(0);
+    current = { tile, timer: null, stops: [() => { sw.style.background = post.hex; }] };
+    setTilePlaying(tile, true);
+  }
+
   async function stopAudio(){
     // First stop Tone engine if running
     try { await window.huewaveTone.stop(); } catch {}
+    stopLoop();
     if(current.timer) try{clearInterval(current.timer);}catch{};
     current.stops.forEach(fn=>{try{fn()}catch{}});
     if (current.tile) setTilePlaying(current.tile, false);
@@ -579,6 +598,7 @@
   // ---------- Start playback for a tile ----------
   async function startTile(tile, post){
     await ensureCtx(); try{ await ctx.resume(); }catch{}
+    if (post.loop && window.HW){ await stopAudio(); await startLoop(tile, post); return; }
     // If requested Tone engine
     const wantsTone = (String(post.engine||"").toLowerCase() === "tone") ||
                       (String(post.kit||"").toLowerCase().startsWith("tone_"));
@@ -654,6 +674,9 @@
     const hEl=document.createElement("div"); hEl.className="hex"; hEl.textContent=post.hex.toUpperCase();
     meta.append(dEl,hEl);
 
+    if (Array.isArray(post.moods) && post.moods.length){ const m=document.createElement("div"); m.className="moods"; m.textContent=post.moods.join(" "); sw.appendChild(m); }
+    if (post.note){ const n=document.createElement("p"); n.className="note"; n.textContent=post.note; tile._note=n; }
+
     // Pointer highlight
     sw.addEventListener("pointermove", (e)=>{
       const rect = sw.getBoundingClientRect();
@@ -684,7 +707,7 @@
       }
     });
 
-    tile.append(sw, meta); return tile;
+    tile.append(sw, meta); if (tile._note) tile.append(tile._note); return tile;
   }
 
   // ---------- Load posts & render ----------
@@ -692,7 +715,7 @@
     .then(r=>r.json())
     .then(data=>{
       const posts=(data.posts||[])
-        .map(p=>({ date:p.date||todayISO(), hex:p.hex, base:p.base, mode:p.mode, bpm:p.bpm, steps:p.steps, octaves:p.octaves, waveform:p.waveform, swing:p.swing, drive:p.drive, crush:p.crush, dust:p.dust, kit:p.kit, engine:p.engine }))
+        .map(p=>({ date:p.date||todayISO(), hex:p.hex, base:p.base, mode:p.mode, bpm:p.bpm, steps:p.steps, octaves:p.octaves, waveform:p.waveform, swing:p.swing, drive:p.drive, crush:p.crush, dust:p.dust, kit:p.kit, engine:p.engine, id:p.id, moods:p.moods, note:p.note, loop:p.loop }))
         .filter(p=>/^#[0-9a-fA-F]{6}$/.test(p.hex))
         .sort((a,b)=> (a.date<b.date)?1:-1);
       posts.forEach((p,i)=> grid.appendChild(makeTile(p,i)));
@@ -703,7 +726,7 @@
   (function(){
     const POLL=60; let tag=null;
     async function headTag(){ try{ const r=await fetch("data.json",{method:"HEAD",cache:"no-store"}); return r.headers.get("etag") || r.headers.get("last-modified") || String(Math.random()); }catch{return null;} }
-    async function load(){ const r=await fetch("data.json?v="+Date.now(),{cache:"no-store"}); const d=await r.json(); return (d.posts||[]).filter(p=>/^#[0-9a-fA-F]{6}$/.test(p.hex)).map(p=>({ date:p.date||todayISO(), hex:p.hex, base:p.base, mode:p.mode, bpm:p.bpm, steps:p.steps, octaves:p.octaves, waveform:p.waveform, swing:p.swing, drive:p.drive, crush:p.crush, dust:p.dust, kit:p.kit, engine:p.engine })).sort((a,b)=> (a.date<b.date)?1:-1); }
+    async function load(){ const r=await fetch("data.json?v="+Date.now(),{cache:"no-store"}); const d=await r.json(); return (d.posts||[]).filter(p=>/^#[0-9a-fA-F]{6}$/.test(p.hex)).map(p=>({ date:p.date||todayISO(), hex:p.hex, base:p.base, mode:p.mode, bpm:p.bpm, steps:p.steps, octaves:p.octaves, waveform:p.waveform, swing:p.swing, drive:p.drive, crush:p.crush, dust:p.dust, kit:p.kit, engine:p.engine, id:p.id, moods:p.moods, note:p.note, loop:p.loop })).sort((a,b)=> (a.date<b.date)?1:-1); }
     async function rerender(posts){ try{ await stopAudio(); }catch{} while(grid.firstChild) grid.removeChild(grid.firstChild); posts.forEach((p,i)=> grid.appendChild(makeTile(p,i))); }
     async function poll(){ const t=await headTag(); if(!t) return; if(tag===null){ tag=t; return;} if(t!==tag){ try{ const posts=await load(); await rerender(posts); tag=t; }catch{} } }
     setInterval(poll, POLL*1000); setTimeout(poll, 5000);

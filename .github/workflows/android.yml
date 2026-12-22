@@ -1,0 +1,55 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'studio/**'
+      - 'hw-engine.js'
+      - 'app.js'
+      - 'index.html'
+      - 'style.css'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: signing key
+        env:
+          KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error::DEBUG_KEYSTORE_B64 secret is missing. See android/README.md"
+            exit 1
+          fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/huewave.keystore"
+          echo "HUEWAVE_KEYSTORE=$RUNNER_TEMP/huewave.keystore" >> "$GITHUB_ENV"
+
+      - name: build
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: publish nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk huewave.apk
+          gh release delete nightly -y --cleanup-tag || true
+          gh release create nightly huewave.apk --title "huewave nightly" --notes "${GITHUB_SHA::7}" --prerelease

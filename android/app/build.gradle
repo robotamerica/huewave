@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+def web = layout.buildDirectory.dir('web')
+
+tasks.register('copyWeb', Sync) {
+    from(rootProject.file('..')) {
+        include 'index.html', 'style.css', 'app.js', 'tone-engine.js', 'hw-engine.js', 'data.json', 'studio/**'
+    }
+    into web.map { it.dir('www') }
+}
+
+android {
+    namespace 'ca.robotameri.huewave'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'ca.robotameri.huewave'
+        minSdk 29
+        targetSdk 34
+        versionCode = Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '0') + 100
+        versionName = '2.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'dev')
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = [web.get().asFile]
+        }
+    }
+
+    signingConfigs {
+        huewave {
+            def ks = System.getenv('HUEWAVE_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (System.getenv('HUEWAVE_KEYSTORE')) signingConfig signingConfigs.huewave
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'copyWeb'
+}

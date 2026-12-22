@@ -59,3 +59,14 @@ Otherwise, here is how the sound works based on the data.json file in coordinati
       - drone/pad kits are ideal for atmospheric mood posts
       - Click = start sound, click again = stop sound
       - All posts are mobile-tap friendly (no auto-play)
+
+
+    v2 posts (made in /studio/)
+
+    A v2 post has a "loop", played by hw-engine.js. Posts without one still play in app.js.
+      - loop.tracks[]   → up to 8 voices: analog, fm, pluck, glass, reed, vox, grain, chip, drums
+      - track.notes     → scenes A-D, each note is [step, row, length, loudness, chance, roll, nudge]
+      - loop.song       → scene order, like "AABA"
+      - loop.stroke     → a drawn colour movement that also moves the filter and room
+      - loop.seed       → chance falls the same way for every listener
+      - moods, note     → optional emoji and words shown on the tile

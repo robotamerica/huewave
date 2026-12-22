@@ -181,3 +181,5 @@ dialog#keyDialog .close:hover{transform:scale(1.12)}
 @media (prefers-reduced-motion:reduce){
   dialog#keyDialog{transition:none}
 }
+.swatch .moods{position:absolute;left:12px;top:10px;font-size:18px;letter-spacing:2px;pointer-events:none}
+.note{margin:0;padding:0 12px 12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}

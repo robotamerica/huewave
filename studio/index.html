@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>huewave studio</title>
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 72 72%22><text y=%22.9em%22 font-size=%2264%22>🌈</text></svg>">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="desk">
+  <section class="sky" aria-label="colour">
+    <canvas id="sky" tabindex="0" aria-label="drag sideways for hue, up and down for light"></canvas>
+    <div class="skytop">
+      <button id="journalBtn" class="ink">journal</button>
+      <input id="date" class="ink" type="date" aria-label="date">
+      <button id="postBtn" class="ink solid">post</button>
+    </div>
+    <div class="skymid" aria-hidden="true"><span id="tune"></span></div>
+    <div class="skybot">
+      <div id="moods" class="moods" role="group" aria-label="mood"></div>
+      <div class="hexrow">
+        <input id="hex" class="ink" maxlength="7" spellcheck="false" autocomplete="off" aria-label="hex colour">
+        <input id="sat" type="range" min="0" max="100" aria-label="saturation">
+        <button id="link" class="ink" aria-pressed="true" title="let hue choose the key and scale">tune to hue</button>
+        <button id="trace" class="ink" aria-pressed="false" title="record a colour movement while the loop plays">trace</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="ground">
+    <div class="growrow">
+      <button id="grow" class="big">grow</button>
+      <label class="sl wide"><span>still</span><input id="energy" type="range" min="0" max="100" value="40" aria-label="energy, still to restless"><span>restless</span></label>
+      <select id="groove" aria-label="groove"></select>
+    </div>
+    <div class="transport">
+      <button id="play" class="big" aria-label="play">▶</button>
+      <div id="scenes" class="seg" role="group" aria-label="scenes"></div>
+      <button id="songBtn" aria-pressed="true" title="follow the song order">song</button>
+      <input id="song" maxlength="32" spellcheck="false" aria-label="song order">
+      <button id="undo" aria-label="undo">↶</button>
+      <button id="redo" aria-label="redo">↷</button>
+    </div>
+    <div id="tracks" class="tracks"></div>
+    <nav id="tabs" class="tabs" role="tablist"></nav>
+    <div id="panel" class="panel"></div>
+  </section>
+</div>
+
+<div id="toast" role="status"></div>
+
+<dialog id="journal">
+  <header><h2>journal</h2><button data-close>close</button></header>
+  <div class="row"><button id="newDraft">new page</button><button id="saveDraft">keep a copy</button></div>
+  <h3>on this device</h3><div id="drafts" class="strips"></div>
+  <h3>on the blog</h3><div id="feed" class="strips"></div>
+</dialog>
+
+<dialog id="postDlg">
+  <header><h2>post</h2><button data-close>close</button></header>
+  <div id="postCard" class="postcard"><span id="postMood"></span><span id="postDate"></span></div>
+  <textarea id="note" rows="4" maxlength="600" placeholder="a line about today"></textarea>
+  <label class="check"><input type="checkbox" id="share"> show these words on the blog</label>
+  <div class="row"><button id="publish" class="big">post to huewave</button><button id="unpublish" hidden>remove from blog</button></div>
+  <p id="pubMsg" class="msg"></p>
+  <div class="row"><button id="wav">save sound (.wav)</button><button id="copyJson">copy post data</button></div>
+  <details id="setup"><summary>github connection</summary>
+    <label>repo <input id="repo" spellcheck="false" autocomplete="off"></label>
+    <label>branch <input id="branch" spellcheck="false" autocomplete="off"></label>
+    <label>token <input id="token" type="password" autocomplete="off"></label>
+    <p>Use a fine-grained token for this one repo, with Contents set to read and write. It stays on this device.</p>
+    <div class="row"><button id="saveSetup">save connection</button><button id="forget">forget token</button></div>
+  </details>
+</dialog>
+
+<script src="../hw-engine.js"></script>
+<script src="studio.js"></script>
+</body>
+</html>
