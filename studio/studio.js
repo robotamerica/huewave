@@ -39,10 +39,10 @@
     if (snap) { past.push(snap); if (past.length > 80) past.shift(); }
     future = []; snap = s; store.set("draft", JSON.parse(s)); syncHistory();
   }
-  function travel(from, to) { if (!from.length) return; to.push(snap); snap = from.pop(); S = hydrate(JSON.parse(snap)); store.set("draft", JSON.parse(snap)); sound(); draw(); syncHistory(); }
+  function travel(from, to) { if (!from.length) return; if (taking) take(false); to.push(snap); snap = from.pop(); S = hydrate(JSON.parse(snap)); store.set("draft", JSON.parse(snap)); sound(); draw(); syncHistory(); }
   function syncHistory() { $("#undo").disabled = !past.length; $("#redo").disabled = !future.length; }
   function sound() { player.load(S.loop, S.hex); }
-  function open(p, fresh) { S = hydrate(p); if (fresh) { past = []; future = []; } sel = Math.min(sel, Math.max(0, S.loop.tracks.length - 1)); scene = "A"; page = 0; sound(); commit(); draw(); }
+  function open(p, fresh) { if (S && taking) take(false); S = hydrate(p); if (fresh) { past = []; future = []; } sel = Math.min(sel, Math.max(0, S.loop.tracks.length - 1)); scene = "A"; page = 0; sound(); commit(); draw(); }
 
   let toastT; function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
 
@@ -97,19 +97,20 @@
 
   player.onnote = n => { marks.push(n); if (marks.length > 240) marks.splice(0, 80); };
   let steps = [];
-  player.onstep = (n, time, sc) => {
-    steps.push([n, time, sc]);
+  player.onstep = (n, time, sc, real) => {
+    steps.push([n, time, sc, real]); if (taking) sweep(real);
     if (tracing && strokeNow) { const len = S.loop.bar * S.loop.bars * 2; if (!S.loop.stroke || S.loop.stroke.length !== len) S.loop.stroke = Array.from({ length: len }, () => [.5, .5]); S.loop.stroke[n % len] = strokeNow; $("#untrace").hidden = false; }
   };
-  let nowStep = -1, nowScene = "A", shown = "";
+  let nowTrue = 0, nowStep = -1, nowScene = "A", shown = "";
   const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
   function frame() {
     requestAnimationFrame(frame);
     const T = player.ctx ? player.ctx.currentTime - (player.ctx.outputLatency || 0) : 0;
-    let moved = false; while (steps.length && steps[0][1] <= T) { const s = steps.shift(); nowStep = s[0]; nowScene = s[2]; moved = true; }
+    let moved = false; while (steps.length && steps[0][1] <= T) { const s = steps.shift(); nowStep = s[0]; nowScene = s[2]; nowTrue = s[3]; moved = true; }
     if (moved) {
       if (!player.hold && nowScene !== scene && !drag2) { scene = nowScene; syncScenes(); drawMinis(); drawGrid(); }
       syncScenes(); drawMinis(); if (tab === "grid") drawGrid();
+      if (S.loop.moves) motor(); if (taking) syncMoves();
       const p = S.loop.stroke && S.loop.stroke[nowStep % S.loop.stroke.length], c = p ? HW.strokeColor(S.hex, p) : S.hex; if (c !== shown) { shown = c; tint(c); skyDirty = true; }
     }
     if (player.playing || marks.length || skyDirty) paintSky(T);
@@ -136,6 +137,58 @@
     }
   }
 
+  // ---------- recording moves ----------
+  let taking = false; const latch = new Map();
+  const heard = () => { const d = 60 / S.loop.bpm / 4; return Math.max(0, Math.floor(player.step + (player.ctx.currentTime - player.next) / d)); };
+  const lanes = () => (S.loop.moves && S.loop.moves.lanes) || {};
+  function write(key, val, prev, step) {
+    const m = S.loop.moves = S.loop.moves || { len: Math.min(512, S.loop.bar * S.loop.bars * S.loop.song.length), lanes: {} };
+    const a = m.lanes[key] = m.lanes[key] || [[0, prev]], s = step % m.len, i = a.findIndex(e => e[0] >= s);
+    if (i >= 0 && a[i][0] === s) a[i][1] = val; else if (i < 0) a.push([s, val]); else a.splice(i, 0, [s, val]);
+    $("#unmove").hidden = false;
+  }
+  function move(key, val, prev, keep) {
+    if (!taking || !player.playing || !HW.LANE.test(key)) return;
+    const num = v => typeof v === "boolean" ? +v : typeof v === "number" ? Math.round(v * 100) / 100 : v;
+    write(key, num(val), num(prev), heard()); player.touch.add(key);
+    if (!latch.has(key)) latch.set(key, { from: player.step, keep });
+  }
+  const release = key => { if (latch.get(key)?.keep) return; latch.delete(key); player.touch.delete(key); };
+  function sweep(n) {
+    const m = S.loop.moves; if (!m) return;
+    for (const [key, o] of latch) {
+      if (n <= o.from) continue;
+      if (n >= o.from + m.len - 4) { if (o.keep) { latch.delete(key); player.touch.delete(key); } continue; }
+      const a = m.lanes[key]; if (!a) continue; const s = n % m.len, i = a.findIndex(e => e[0] === s);
+      if (i >= 0) { if (s === 0) a[0][1] = a.at(-1)[1]; else a.splice(i, 1); }
+    }
+  }
+  function dropLane(key) {
+    const l = S.loop, a = lanes()[key]; if (!a) return; const v = a[0][1], [o, p] = key.split(":"); delete l.moves.lanes[key];
+    const t = l.tracks.find(x => x.id === o); if (o === "fx") l.fx[p] = v; else if (o === "loop") l[p] = v; else if (t) { if (p.startsWith("p.")) t.p[p.slice(2)] = v; else t[p] = p === "mute" || p === "solo" ? !!v : v; }
+    if (!Object.keys(l.moves.lanes).length) delete l.moves;
+  }
+  function clearMoves(keys) { keys.forEach(dropLane); sound(); commit(); syncMoves(); drawTracks(); drawPanel(); toast("moves cleared. undo brings them back"); }
+  async function take(on) {
+    if (on === taking) return; taking = on;
+    if (on && !player.playing) await toggle();
+    if (!on) { latch.clear(); player.touch.clear(); if (lanes().scene) player.hold = null; commit(); sound(); syncScenes(); drawPanel(); if (S.loop.moves) toast("moves saved in the loop"); }
+    syncMoves();
+  }
+  function syncMoves() {
+    const b = $("#moves"), m = S.loop.moves, len = m ? m.len : S.loop.bar * S.loop.bars * S.loop.song.length; press(b, taking);
+    b.textContent = taking ? `■ bar ${Math.floor((Math.max(0, nowTrue) % len) / S.loop.bar) + 1}/${Math.ceil(len / S.loop.bar)}` : "● record moves"; $("#unmove").hidden = !m || taking;
+  }
+  function motor() {
+    const e = player.eff; if (!e || !S.loop.moves) return;
+    document.querySelectorAll(".sl[data-key]").forEach(d => {
+      const k = d.dataset.key; if (!lanes()[k] || player.touch.has(k)) return; const [o, p] = k.split(":"), t = e.loop.tracks.find(x => x.id === o);
+      const v = o === "fx" ? e.loop.fx[p] : o === "loop" ? e.loop[p] : t && (p.startsWith("p.") ? t.p[p.slice(2)] : t[p]); if (v != null) d.motor(v);
+    });
+    document.querySelectorAll(".trk").forEach((r, i) => { const t = e.loop.tracks[i]; if (!t) return; r.classList.toggle("off", t.mute); const b = r.querySelectorAll(".ops button"); press(b[0], t.mute); press(b[1], t.solo); });
+  }
+  player.oncue = (sc, n) => { if (taking) { write("scene", sc, player.lastScene || "", n); if (!latch.has("scene")) latch.set("scene", { from: n, keep: true }); } player.lastScene = sc; };
+
   // ---------- scenes + tracks ----------
   function syncScenes() {
     document.querySelectorAll("#scenes button").forEach(b => { b.classList.toggle("on", b.textContent === scene); b.classList.toggle("cue", player.cue === b.textContent && b.textContent !== nowScene); });
@@ -149,10 +202,11 @@
     const cs = colors(), box = $("#tracks");
     box.replaceChildren(...S.loop.tracks.map((t, i) => {
       const op = (label, title, on, fn) => { const b = el("button", { title, "aria-label": title + " " + t.eng, onclick(e) { fn(); commit(); sound(); drawTracks(); } }, label); press(b, on); return b; };
+      const flip = k => () => { const key = t.id + ":" + k, was = t[k]; if (taking) { const e = player.eff && player.eff.loop.tracks[i]; const v = !(e && lanes()[key] && !player.touch.has(key) ? e[k] : was); move(key, v, was, true); t[k] = v; } else { if (lanes()[key]) { const e = player.playing && player.eff ? player.eff.loop.tracks[i][k] : was; dropLane(key); t[k] = !e; syncMoves(); toast("that move is cleared. undo brings it back"); } else t[k] = !was; } };
       const row = el("div", { class: "trk" + (i === sel ? " sel" : "") + (t.mute ? " off" : "") },
         el("button", { class: "name", onclick() { pick(i); } }, t.eng === "drums" ? t.kit : t.eng),
         el("button", { class: "mini", "aria-label": "edit " + t.eng, onclick() { pick(i); } }, el("canvas")),
-        el("div", { class: "ops" }, op("m", "mute", t.mute, () => t.mute = !t.mute), op("s", "solo", t.solo, () => t.solo = !t.solo), op(t.lock ? "●" : "○", "keep when growing", t.lock, () => t.lock = !t.lock)));
+        el("div", { class: "ops" }, op("m", "mute", t.mute, flip("mute")), op("s", "solo", t.solo, flip("solo")), op(t.lock ? "●" : "○", "keep when growing", t.lock, () => t.lock = !t.lock)));
       row.style.setProperty("--c", cs[i]); return row;
     }), S.loop.tracks.length < 8 ? el("button", { class: "add", onclick() { S.loop.tracks.push(HW.newTrack("pluck", { oct: 1 })); sel = S.loop.tracks.length - 1; tab = "sound"; sound(); commit(); draw(); } }, "+ add a voice") : "");
     drawMinis();
@@ -169,9 +223,11 @@
   // ---------- panels ----------
   const TABS = ["grid", "sound", "keys", "mix", "air", "words"];
   $("#tabs").append(...TABS.map(t => el("button", { role: "tab", onclick() { tab = t; drawPanel(); } }, t)));
-  function slider(label, get, set, min = 0, max = 1, step = .01, show = v => Math.round(v * 100)) {
-    const out = el("output", {}, String(show(get()))), i = el("input", { type: "range", min, max, step, oninput() { set(+i.value); fill(i); out.textContent = show(+i.value); sound(); }, onchange: commit }); i.value = get(); fill(i);
-    return el("label", { class: "sl" }, el("span", {}, label), i, out);
+  function slider(key, label, get, set, min = 0, max = 1, step = .01, show = v => Math.round(v * 100)) {
+    const off = () => release(key);
+    const out = el("output", {}, String(show(get()))), i = el("input", { type: "range", min, max, step, oninput() { const was = get(); move(key, +i.value, was); if (!taking && lanes()[key]) player.touch.add(key); set(+i.value); fill(i); out.textContent = show(+i.value); sound(); }, onchange() { off(); player.touch.delete(key); commit(); }, onpointerup: () => { off(); if (!taking) player.touch.delete(key); }, onpointercancel: off }); i.value = get(); fill(i);
+    const has = lanes()[key], name = el("span", has ? { class: "moved", title: "recorded. tap to clear this move", onclick(e) { e.preventDefault(); clearMoves([key]); } } : {}, (has ? "● " : "") + label), box = el("label", { class: "sl", "data-key": key }, name, i, out);
+    box.motor = v => { i.value = v; fill(i); out.textContent = show(v); }; return box;
   }
   const choose = (label, opts, val, fn) => { const s = el("select", { "aria-label": label, onchange() { fn(s.value); sound(); commit(); draw(); } }, ...opts.map(o => el("option", { value: Array.isArray(o) ? o[0] : o }, Array.isArray(o) ? o[1] : String(o).replace("_", " ")))); s.value = String(val); return s; };
   const field = (label, node) => el("label", { class: "field" }, label, node);
@@ -197,7 +253,7 @@
     sound(p, t) {
       p.append(el("div", { class: "voices", role: "group", "aria-label": "engine" }, ...Object.keys(HW.VOICES).map(k => { const b = el("button", { onclick() { if (t.eng === k) return; const was = t.eng === "drums"; if (was !== (k === "drums")) { t.notes = { A: [], B: [], C: [], D: [] }; t.role = null; t.follow = k !== "drums"; } t.eng = k; sound(); commit(); draw(); hear(); } }, k); press(b, t.eng === k); return b; })));
       const names = HW.VOICES[t.eng], c = el("div", { class: "cols" });
-      for (const k of ["tone", "bite", "shape", "attack", "decay", "move", "rate"]) if (!(t.eng === "drums" && k === "attack")) c.append(slider(names[k] || { attack: "swell", decay: "length", move: "drift", rate: "drift rate" }[k], () => t.p[k], v => t.p[k] = v));
+      for (const k of ["tone", "bite", "shape", "attack", "decay", "move", "rate"]) if (!(t.eng === "drums" && k === "attack")) c.append(slider(t.id + ":p." + k, names[k] || { attack: "swell", decay: "length", move: "drift", rate: "drift rate" }[k], () => t.p[k], v => t.p[k] = v));
       c.addEventListener("change", () => { if (!player.playing) hear(); });
       p.append(c, el("div", { class: "cols" },
         t.eng === "drums" ? field("kit", choose("kit", Object.keys(HW.KITS), t.kit, v => { t.kit = v; setTimeout(hear); })) : field("chord", choose("chord", [[0, "single"], [1, "triad"], [2, "seventh"], [3, "fifth"], [4, "octave"]], t.chord, v => { t.chord = +v; setTimeout(hear); })),
@@ -216,15 +272,15 @@
       const r = el("button", { onclick() { rec = !rec; press(r, rec); if (rec && !player.playing) toggle(); } }, "record into " + scene); press(r, rec);
       const PUNCH = [["low", "underwater"], ["high", "thin"], ["stutter", "stutter"], ["echo", "throw"], ["crush", "crush"], ["oct", "octave up"]];
       p.append(el("div", { class: "row" }, r), el("h4", {}, "every pad is in key"), pads, el("h4", {}, "hold to bend the whole loop"),
-        el("div", { class: "punch" }, ...PUNCH.map(([k, name]) => { const on = v => { b.classList.toggle("hit", v); player.punch(k, v); }; const b = el("button", { onpointerdown(e) { b.setPointerCapture(e.pointerId); on(true); }, onpointerup() { on(false); }, onpointercancel() { on(false); }, onkeydown(e) { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); e.stopPropagation(); on(true); } }, onkeyup(e) { on(false); }, onblur() { on(false); } }, name); return b; })));
+        el("div", { class: "punch" }, ...PUNCH.map(([k, name]) => { let down = false, at = 0; const key = "bend:" + k, on = v => { if (v === down) return; down = v; b.classList.toggle("hit", v); if (taking && player.playing) { if (v) { at = heard(); move(key, 1, 0); } else { write(key, 0, 0, Math.max(at + 1, heard())); release(key); } } player.punch(k, v); }; const b = el("button", { onpointerdown(e) { b.setPointerCapture(e.pointerId); on(true); }, onpointerup() { on(false); }, onpointercancel() { on(false); }, onkeydown(e) { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); e.stopPropagation(); on(true); } }, onkeyup(e) { on(false); }, onblur() { on(false); } }, name); return b; })));
     },
     mix(p, t) {
       const cs = colors();
-      p.append(...S.loop.tracks.map((x, i) => { const d = el("div", {}, el("h4", {}, x.eng === "drums" ? x.kit : x.eng), el("div", { class: "cols" }, slider("level", () => x.lvl, v => x.lvl = v), slider("side", () => x.pan, v => x.pan = v, -1, 1, .02, v => Math.abs(v) < .02 ? "·" : (v < 0 ? "l" : "r") + Math.round(Math.abs(v) * 50)), slider("echo", () => x.echo, v => x.echo = v), slider("space", () => x.space, v => x.space = v))); d.style.setProperty("--t", cs[i]); return d; }));
+      p.append(...S.loop.tracks.map((x, i) => { const d = el("div", {}, el("h4", {}, x.eng === "drums" ? x.kit : x.eng), el("div", { class: "cols" }, slider(x.id + ":lvl", "level", () => x.lvl, v => x.lvl = v), slider(x.id + ":pan", "side", () => x.pan, v => x.pan = v, -1, 1, .02, v => Math.abs(v) < .02 ? "·" : (v < 0 ? "l" : "r") + Math.round(Math.abs(v) * 50)), slider(x.id + ":echo", "echo", () => x.echo, v => x.echo = v), slider(x.id + ":space", "space", () => x.space, v => x.space = v))); d.style.setProperty("--t", cs[i]); return d; }));
     },
     air(p) {
       const l = S.loop, f = l.fx;
-      p.append(el("div", { class: "cols" }, slider("tempo", () => l.bpm, v => l.bpm = v, 40, 200, 1, v => v), slider("swing", () => l.swing, v => l.swing = v, 0, .6), slider("wander", () => l.wander, v => l.wander = v), slider("grit", () => f.drive, v => f.drive = v), slider("crush", () => f.crush, v => f.crush = v), slider("dust", () => f.dust, v => f.dust = v), slider("wobble", () => f.wow, v => f.wow = v), slider("breathe", () => f.pump, v => f.pump = v), slider("room", () => f.size, v => f.size = v, 0, 1, .1), slider("echo tail", () => f.feedback, v => f.feedback = v, 0, .9)),
+      p.append(el("div", { class: "cols" }, slider("", "tempo", () => l.bpm, v => l.bpm = v, 40, 200, 1, v => v), slider("loop:swing", "swing", () => l.swing, v => l.swing = v, 0, .6), slider("loop:wander", "wander", () => l.wander, v => l.wander = v), slider("fx:drive", "grit", () => f.drive, v => f.drive = v), slider("fx:crush", "crush", () => f.crush, v => f.crush = v), slider("fx:dust", "dust", () => f.dust, v => f.dust = v), slider("fx:wow", "wobble", () => f.wow, v => f.wow = v), slider("fx:pump", "breathe", () => f.pump, v => f.pump = v), slider("", "room", () => f.size, v => f.size = v, 0, 1, .1), slider("fx:feedback", "echo tail", () => f.feedback, v => f.feedback = v, 0, .9)),
         el("div", { class: "cols" },
           field("echo time", choose("echo time", [[.25, "1/16"], [.333, "1/8 triplet"], [.5, "1/8"], [.75, "dotted 1/8"], [1, "1/4"], [1.5, "dotted 1/4"]], f.time, v => f.time = +v)),
           field("key", choose("key", HW.NAMES, HW.noteName(HW.toMidi(l.base)).replace(/-?\d+$/, ""), v => { l.base = v + "2"; unlink(); })),
@@ -347,7 +403,7 @@
 
   // ---------- transport ----------
   async function toggle() {
-    if (player.playing) { player.stop(); steps = []; nowStep = -1; shown = ""; tint(); drawMinis(); drawGrid(); skyDirty = true; if (rec) { rec = false; commit(); drawPanel(); } }
+    if (player.playing) { player.stop(); steps = []; nowStep = -1; shown = ""; tint(); drawMinis(); drawGrid(); skyDirty = true; if (rec) { rec = false; commit(); drawPanel(); } if (taking) take(false); player.eff = null; if (S.loop.moves) { drawTracks(); drawPanel(); } }
     else { steps = []; await player.play(0); }
     $("#play").textContent = player.playing ? "■" : "▶"; $("#play").setAttribute("aria-label", player.playing ? "stop" : "play"); if (app) app.playing(player.playing, S.hex);
   }
@@ -355,7 +411,9 @@
   window.huewaveBack = () => { const d = document.querySelector("dialog[open]"); if (d) { d.close(); return true; } return false; };
   function grow() {
     const keep = S.loop, n = HW.grow(S.hex, energy, groove, newSeed(), keep); if (!linked) { n.mode = keep.mode; n.base = keep.base; }
-    if (keep.stroke) n.stroke = keep.stroke; S.loop = n; scene = "A"; player.hold = null; player.cue = null; page = 0; sel = Math.min(sel, n.tracks.length - 1); sound(); commit(); draw(); if (!player.playing) toggle();
+    if (keep.stroke) n.stroke = keep.stroke; if (taking) take(false);
+    if (keep.moves) { const own = Object.entries(keep.moves.lanes).filter(([k]) => n.tracks.some(t => k.startsWith(t.id + ":"))); if (own.length) n.moves = { len: keep.moves.len, lanes: Object.fromEntries(own) }; }
+    S.loop = n; scene = "A"; player.hold = null; player.cue = null; page = 0; sel = Math.min(sel, n.tracks.length - 1); sound(); commit(); draw(); if (!player.playing) toggle();
   }
   $("#play").onclick = toggle; $("#grow").onclick = grow; $("#undo").onclick = () => travel(past, future); $("#redo").onclick = () => travel(future, past);
   $("#energy").oninput = e => { energy = e.target.value / 100; fill(e.target); store.set("energy", energy); };
@@ -366,6 +424,8 @@
   $("#link").onclick = () => { linked = !linked; store.set("linked", linked); press($("#link"), linked); if (linked) setHex(S.hex); };
   $("#trace").onclick = async () => { tracing = !tracing; press($("#trace"), tracing); if (tracing) { if (!player.playing) await toggle(); toast("draw on the colour while it plays"); } };
   $("#untrace").onclick = clearTrace;
+  $("#moves").onclick = () => take(!taking);
+  $("#unmove").onclick = () => clearMoves(Object.keys(lanes()));
   const KEYS = "asdfghjkl;'", KEYS2 = "qwertyuiop[]";
   addEventListener("keydown", e => {
     if (e.target.matches("input:not([type=range]),textarea,select") || document.querySelector("dialog[open]")) return;
@@ -425,7 +485,7 @@
   $("#wav").onclick = async e => {
     const b = e.target; b.disabled = true; b.textContent = "bouncing…";
     try {
-      const blob = HW.wav(await HW.render(HW.pack(S.loop), S.hex, Math.min(32, S.loop.bars * S.loop.song.length))), name = `huewave-${S.date}-${S.hex.slice(1)}.wav`;
+      const blob = HW.wav(await HW.render(HW.pack(S.loop), S.hex, Math.min(32, Math.max(S.loop.bars * S.loop.song.length, S.loop.moves ? Math.ceil(S.loop.moves.len / S.loop.bar) : 0)))), name = `huewave-${S.date}-${S.hex.slice(1)}.wav`;
       if (app) { const r = new FileReader(); await new Promise(ok => { r.onload = ok; r.readAsDataURL(blob); }); const d = r.result.split(",")[1]; app.begin(name); for (let i = 0; i < d.length; i += 400000) app.chunk(d.slice(i, i + 400000)); toast(app.finish() ? "saved to Music/huewave" : "couldn't save the file"); }
       else { const a = el("a", { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
     } catch { toast("couldn't bounce this one"); }
@@ -434,7 +494,7 @@
 
   // ---------- go ----------
   function fresh() { const r = Math.random, hex = HW.hslToHex(r(), .5 + r() * .4, .42 + r() * .25); return { hex, loop: HW.grow(hex, energy, "auto", newSeed()) }; }
-  function draw() { tint(); syncSky(); drawMoods(); $("#song").value = S.loop.song; syncScenes(); drawTracks(); drawPanel(); skyDirty = true; }
+  function draw() { tint(); syncSky(); syncMoves(); drawMoods(); $("#song").value = S.loop.song; syncScenes(); drawTracks(); drawPanel(); skyDirty = true; }
   addEventListener("resize", () => { skyDirty = true; drawMinis(); drawGrid(); });
   press($("#link"), linked); $("#energy").value = energy * 100; fill($("#energy"));
   const want = new URLSearchParams(location.search).get("id"), saved = store.get("draft", null);

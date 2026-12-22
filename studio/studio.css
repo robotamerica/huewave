@@ -52,6 +52,9 @@ input[type=date].ink{border-color:transparent;text-align:center;color-scheme:lig
 .transport #play{min-width:52px;padding:0}
 #undo,#redo{padding:0;min-width:36px;font-size:17px}
 #song{min-width:0;flex:1;width:60px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:38px;text-transform:uppercase;letter-spacing:.12em}
+#moves{white-space:nowrap;font-variant-numeric:tabular-nums}
+#moves[aria-pressed="true"]{background:#e8432e;border-color:#e8432e;color:#fff}
+#unmove{padding:0;min-width:34px;font-size:17px}
 .seg{display:flex;flex:none}
 .seg button{border-radius:0;margin-left:-1px;min-width:36px;padding:0}
 .seg button:first-child{margin-left:0;border-radius:3px 0 0 3px}
@@ -61,6 +64,8 @@ input[type=date].ink{border-color:transparent;text-align:center;color-scheme:lig
 .sl{display:grid;grid-template-columns:9.5ch 1fr 4ch;gap:10px;align-items:center;min-height:38px}
 .sl span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sl output{text-align:right;font-variant-numeric:tabular-nums}
+.sl span.moved{color:var(--t);cursor:pointer;text-decoration:underline dotted;text-underline-offset:4px}
+.trk .ops button.moved{color:var(--t)}
 .sl.wide{grid-template-columns:auto 1fr auto;flex:1;min-width:0}
 input[type=range]{
   appearance:none;-webkit-appearance:none;width:100%;height:30px;margin:0;background:none;cursor:pointer;--v:50%;--fill:var(--t);touch-action:pan-y;
@@ -145,8 +150,12 @@ details p{color:var(--dim)}
   .hexrow button{padding:0 6px}
   #untrace{min-width:34px;padding:0}
   .transport{flex-wrap:wrap}
-  #song{order:9;flex:1 0 100%}
-  #songBtn{margin-right:auto}
+  .transport .seg{flex:1 1 60%}
+  .seg button{flex:1}
+  #undo,#redo{order:8;min-width:34px}
+  #song{order:9;flex:1 1 40px;min-width:40px}
+  #moves,#unmove{order:10}
+  #moves{padding:0 8px}
 }
 @media (min-width:1000px){
   html,body{overflow:hidden}

@@ -70,3 +70,4 @@ Otherwise, here is how the sound works based on the data.json file in coordinati
       - loop.stroke     → a drawn colour movement that also moves the filter and room
       - loop.seed       → chance falls the same way for every listener
       - moods, note     → optional emoji and words shown on the tile
+      - loop.moves      → recorded sliders, mutes, bends, and scene changes: lanes of [step, value]

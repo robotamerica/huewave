@@ -182,7 +182,7 @@
 
   class Graph {
     constructor(ctx) {
-      this.ctx = ctx; this.chans = new Map(); this.strings = new Map(); this.waves = new Map(); this.sig = {};
+      this.ctx = ctx; this.chans = new Map(); this.strings = new Map(); this.waves = new Map(); this.sig = {}; this.vals = {};
       const G = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
       const F = (type, f, q = .5) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
       this.input = G(1); this.drums = G(1); this.synths = G(1); this.pump = G(1);
@@ -216,34 +216,45 @@
       if (this.ctx instanceof (root.OfflineAudioContext || Object) && t === 0) param.value = v;
       else { param.cancelScheduledValues(t); param.setTargetAtTime(v, t, tc); }
     }
-    apply(loop, hex) {
-      const fx = loop.fx, { s, l } = hexToHsl(hex);
+    put(key, param, v, t, tc = .02) {
+      if (this.vals[key] === v) return;
+      this.vals[key] = v;
+      if (t == null) this.set(param, v, tc); else param.setTargetAtTime(v, t, tc);
+    }
+    later(t, fn) {
+      if (t == null) return fn();
+      if (this.ctx.startRendering) { if (this.ctx.suspend) this.ctx.suspend(t).then(() => { fn(); this.ctx.resume(); }).catch(() => {}); }
+      else setTimeout(fn, Math.max(0, (t - this.ctx.currentTime) * 1000));
+    }
+    apply(loop, hex, bend = {}, t = null) {
+      const fx = loop.fx, { s, l } = hexToHsl(hex), put = (...a) => this.put(a[0], a[1], a[2], t, a[3]);
       const gk = fx.drive.toFixed(2) + fx.crush.toFixed(2) + s.toFixed(1);
-      if (gk !== this.sig.g) { this.sig.g = gk; this.grit.curve = gritCurve(clamp(fx.drive + s * .12, 0, 1), fx.crush); }
+      if (gk !== this.sig.g) { this.sig.g = gk; const c = gritCurve(clamp(fx.drive + s * .12, 0, 1), fx.crush); this.later(t, () => { this.grit.curve = c; }); }
       const sk = fx.size.toFixed(1);
       if (sk !== this.sig.s) { this.sig.s = sk; this.space.buffer = spaceBuf(this.ctx, fx.size); }
       this.bright = l;
-      this.set(this.light.frequency, HW.lightHz(l));
-      if (!loop.stroke) this.set(this.spaceOut.gain, .9);
-      const beat = 60 / loop.bpm;
-      this.set(this.eL.delayTime, Math.min(1.9, beat * fx.time)); this.set(this.eR.delayTime, Math.min(1.9, beat * fx.time));
-      this.set(this.eFb.gain, clamp(fx.feedback, 0, .92));
-      this.set(this.dust.gain, fx.dust * .5); this.set(this.wowAmt.gain, fx.wow * .0032); this.set(this.flutAmt.gain, fx.wow * .00012);
-      const seen = new Set();
+      if (loop.stroke) { this.vals.light = this.vals.room = null; }
+      else { put("light", this.light.frequency, HW.lightHz(l)); put("room", this.spaceOut.gain, .9); }
+      put("low", this.lp.frequency, bend.low ? 420 : 20000, .04); put("high", this.hp.frequency, bend.high ? 1100 : 20, .04);
+      const beat = Math.min(1.9, 60 / loop.bpm * fx.time);
+      put("eL", this.eL.delayTime, beat); put("eR", this.eR.delayTime, beat); put("fb", this.eFb.gain, clamp(fx.feedback, 0, .92));
+      put("dust", this.dust.gain, fx.dust * .5); put("wow", this.wowAmt.gain, fx.wow * .0032); put("flut", this.flutAmt.gain, fx.wow * .00012);
+      const seen = new Set(), solo = loop.tracks.some(x => x.solo);
       loop.tracks.forEach(tr => {
-        seen.add(tr.id);
-        let c = this.chans.get(tr.id);
+        const id = tr.id; seen.add(id);
+        let c = this.chans.get(id);
         if (!c) {
           const ctx = this.ctx; c = { in: ctx.createGain(), f: ctx.createBiquadFilter(), lvl: ctx.createGain(), pan: ctx.createStereoPanner(), e: ctx.createGain(), s: ctx.createGain(), lfo: ctx.createOscillator(), amt: ctx.createGain() };
           c.f.type = "lowpass"; c.f.Q.value = .7; c.lvl.gain.value = 0;
           c.in.connect(c.f).connect(c.lvl).connect(c.pan); c.lvl.connect(c.e).connect(this.echoIn); c.lvl.connect(c.s).connect(this.spaceIn);
-          c.lfo.connect(c.amt).connect(c.f.detune); c.lfo.start(); this.chans.set(tr.id, c);
+          c.lfo.connect(c.amt).connect(c.f.detune); c.lfo.start(); this.chans.set(id, c);
+          for (const k in this.vals) if (k.startsWith(id + ":")) delete this.vals[k];
         }
         const bus = tr.eng === "drums" ? this.drums : this.synths;
         if (c.bus !== bus) { c.pan.disconnect(); c.pan.connect(bus); c.bus = bus; }
-        const solo = loop.tracks.some(x => x.solo), on = !tr.mute && (!solo || tr.solo), p = tr.p;
-        this.set(c.lvl.gain, on ? tr.lvl * 1.1 : 0); this.set(c.pan.pan, tr.pan); this.set(c.e.gain, tr.echo); this.set(c.s.gain, tr.space * .9);
-        this.set(c.f.frequency, xlerp(18000, 1300, p.move)); this.set(c.amt.gain, p.move * 2600); this.set(c.lfo.frequency, xlerp(.05, 9, p.rate));
+        const on = !tr.mute && (!solo || tr.solo), p = tr.p;
+        put(id + ":l", c.lvl.gain, on ? tr.lvl * 1.1 : 0, .012); put(id + ":n", c.pan.pan, tr.pan); put(id + ":e", c.e.gain, tr.echo); put(id + ":s", c.s.gain, tr.space * .9);
+        put(id + ":f", c.f.frequency, xlerp(18000, 1300, p.move)); put(id + ":a", c.amt.gain, p.move * 2600); put(id + ":r", c.lfo.frequency, xlerp(.05, 9, p.rate));
       });
       for (const [id, c] of this.chans) if (!seen.has(id)) { try { c.lfo.stop(); c.pan.disconnect(); c.e.disconnect(); c.s.disconnect(); } catch {} this.chans.delete(id); }
     }
@@ -393,8 +404,9 @@
       prog: Array.isArray(l.prog) && l.prog.length ? l.prog.slice(0, 8).map(x => x | 0) : [0], song: String(l.song || "A").replace(/[^A-D]/g, "").slice(0, 32) || "A",
       seed: l.seed | 0, wander: clamp(l.wander ?? 0, 0, 1), fx: { ...FX0, ...(l.fx || {}) }, tracks: [] };
     if (Array.isArray(l.stroke) && l.stroke.length) out.stroke = l.stroke.slice(0, 512);
-    out.tracks = (Array.isArray(l.tracks) ? l.tracks : []).slice(0, 8).map(t => {
-      const n = newTrack(VOICES[t.eng] ? t.eng : "analog", t);
+    const mv = cleanMoves(l.moves); if (mv) out.moves = mv;
+    out.tracks = (Array.isArray(l.tracks) ? l.tracks : []).slice(0, 8).map((t, i) => {
+      const n = newTrack(VOICES[t.eng] ? t.eng : "analog", t); if (!t.id) n.id = "t" + i;
       if (!KITS[n.kit]) n.kit = "dust";
       n.len = clamp(n.len | 0, 1, 64); if (![.5, 1, 2].includes(n.div)) n.div = 1;
       SCENES.forEach(s => { n.notes[s] = (n.notes[s] || []).map(full); });
@@ -407,6 +419,16 @@
     const o = { ...l, swing: r(l.swing), wander: r(l.wander), fx: {} };
     for (const k in l.fx) o.fx[k] = r(l.fx[k]);
     if (!l.stroke) delete o.stroke;
+    delete o.moves;
+    if (l.moves) {
+      const ix = new Map(l.tracks.map((t, i) => [t.id, "t" + i])), lanes = {};
+      for (const k in l.moves.lanes) {
+        const [a, b] = k.split(":"), own = a[0] === "t";
+        if (own && !ix.has(a)) continue;
+        lanes[own ? ix.get(a) + ":" + b : k] = l.moves.lanes[k].map(e => [e[0], r(e[1])]).filter((e, i, x) => !i || x[i - 1][1] !== e[1]);
+      }
+      if (Object.keys(lanes).length) o.moves = { len: l.moves.len, lanes };
+    }
     o.tracks = l.tracks.map((t, i) => {
       const x = { id: "t" + i, eng: t.eng };
       const d = newTrack(t.eng);
@@ -419,18 +441,61 @@
     return o;
   }
 
+  // ---------- moves: recorded sliders, mutes, bends, and scenes ----------
+  // lanes[key] = [[step, value], ...]. keys: "t0:lvl", "t0:p.tone", "fx:crush", "loop:swing", "bend:low", "scene"
+  const LANE = /^(?:t\w+:(?:lvl|pan|echo|space|mute|solo|p\.(?:tone|bite|shape|attack|decay|move|rate))|fx:(?:drive|crush|dust|wow|feedback|pump)|loop:(?:swing|wander)|bend:(?:low|high|stutter|echo|crush|oct)|scene)$/;
+  function cleanMoves(m) {
+    if (!m || typeof m !== "object" || !m.lanes) return null;
+    const len = clamp(m.len | 0, 1, 512), lanes = {};
+    for (const k of Object.keys(m.lanes).slice(0, 80)) {
+      if (!LANE.test(k) || !Array.isArray(m.lanes[k])) continue;
+      const a = m.lanes[k].filter(e => Array.isArray(e) && e[0] >= 0 && e[0] < len && (k === "scene" ? /^[A-D]?$/.test(e[1]) : Number.isFinite(e[1]))).slice(0, 512).map(e => [e[0] | 0, k === "scene" ? e[1] : clamp(e[1], -1, 1)]).sort((x, y) => x[0] - y[0]);
+      if (a.length) lanes[k] = a;
+    }
+    return Object.keys(lanes).length ? { len, lanes } : null;
+  }
+  function laneAt(a, s) { let v = a[a.length - 1][1]; for (const e of a) { if (e[0] > s) break; v = e[1]; } return v; }
+  function effective(l, n, perf, touch) {
+    const lanes = l.moves && l.moves.lanes, bend = { ...perf }; let e = l, scene = "";
+    const copy = () => { if (e === l) e = { ...l, fx: { ...l.fx }, tracks: l.tracks.map(t => ({ ...t, p: { ...t.p } })) }; };
+    if (lanes) {
+      copy(); const by = new Map(e.tracks.map(t => [t.id, t])), s = n % l.moves.len;
+      for (const k in lanes) {
+        if (touch && touch.has(k)) continue;
+        const v = laneAt(lanes[k], s); if (k === "scene") { scene = v; continue; }
+        const [o, p] = k.split(":");
+        if (o === "fx") e.fx[p] = v; else if (o === "loop") e[p] = v; else if (o === "bend") bend[p] = bend[p] || !!v;
+        else { const t = by.get(o); if (!t) continue; if (p.startsWith("p.")) t.p[p.slice(2)] = v; else t[p] = p === "mute" || p === "solo" ? !!v : v; }
+      }
+    }
+    if (bend.echo) { copy(); e.fx.feedback = .9; e.tracks.forEach(t => { t.echo = Math.max(.7, t.echo); }); }
+    if (bend.crush) { copy(); e.fx.drive = Math.max(.5, e.fx.drive); e.fx.crush = .92; }
+    return { loop: e, bend, scene };
+  }
+  function runStep(g, l, hex, n, t, st, onnote) {
+    const e = effective(l, n, st.perf, st.touch); let at = n;
+    if (e.bend.stutter) { if (st.stut == null) st.stut = n; at = st.stut + (n - st.stut) % 2; } else st.stut = null;
+    const scene = sceneAt(l, at, st.hold || e.scene);
+    g.apply(e.loop, hex, e.bend, t);
+    schedule(g, e.loop, at, t, scene, e.bend, onnote);
+    st.eff = e;
+    return [at, scene];
+  }
+
   // ---------- player ----------
   class Player {
-    constructor() { this.playing = false; this.step = 0; this.perf = {}; this.cue = null; this.hold = null; this.onstep = null; this.onnote = null; this.muted = false; }
+    constructor() { this.playing = false; this.step = 0; this.perf = {}; this.cue = null; this.hold = null; this.onstep = null; this.onnote = null; this.muted = false; this.touch = new Set(); this.oncue = null; }
+    now() { return this.playing ? effective(this.loop, this.step, this.perf, this.touch) : effective({ ...this.loop, moves: null }, 0, this.perf); }
+    refresh(all) { if (!this.g || !this.loop) return; if (all) { this.g.vals = {}; this.g.sig.g = ""; } const e = this.now(); this.g.apply(e.loop, this.hex, e.bend); }
     async wake() {
-      if (!this.ctx) { this.ctx = new (root.AudioContext || root.webkitAudioContext)({ latencyHint: "interactive" }); this.g = new Graph(this.ctx); this.g.master.gain.value = this.muted ? 0 : 1; if (this.loop) this.g.apply(this.loop, this.hex); }
+      if (!this.ctx) { this.ctx = new (root.AudioContext || root.webkitAudioContext)({ latencyHint: "interactive" }); this.g = new Graph(this.ctx); this.g.master.gain.value = this.muted ? 0 : 1; this.refresh(); }
       if (this.ctx.state !== "running") await this.ctx.resume();
     }
-    load(loop, hex) { this.loop = loop; this.hex = hex; if (this.g) this.g.apply(loop, hex); }
+    load(loop, hex) { this.loop = loop; this.hex = hex; this.refresh(); }
     mute(v) { this.muted = !!v; if (this.g) this.g.set(this.g.master.gain, v ? 0 : 1); }
     async play(from = 0) {
       await this.wake(); this.stop(true);
-      this.step = from; this.next = this.ctx.currentTime + .06; this.playing = true;
+      this.step = from; this.next = this.ctx.currentTime + .06; this.playing = true; this.stut = null; this.refresh(true);
       this.g.set(this.g.trim.gain, .8, .01);
       const tick = () => {
         const ahead = root.document && document.hidden ? 1.8 : .14;
@@ -441,26 +506,17 @@
     }
     stop(quick) {
       this.playing = false; clearInterval(this.timer);
-      if (this.g && !quick) { this.g.set(this.g.trim.gain, 0, .06); this.g.set(this.g.eFb.gain, 0, .1); setTimeout(() => { if (!this.playing && this.loop) this.g.apply(this.loop, this.hex); }, 500); }
+      if (this.g && !quick) { this.g.set(this.g.trim.gain, 0, .06); this.g.set(this.g.eFb.gain, 0, .1); setTimeout(() => { if (!this.playing) this.refresh(true); }, 500); }
     }
     advance() {
       const l = this.loop, d = 60 / l.bpm / 4, n = this.step;
-      if (this.cue && n % l.bar === 0) { this.hold = this.cue === "song" ? null : this.cue; this.cue = null; }
-      let at = n;
-      if (this.perf.stutter) { if (this.stut == null) this.stut = n; at = this.stut + (n - this.stut) % 2; } else this.stut = null;
-      const scene = sceneAt(l, at, this.hold);
-      schedule(this.g, l, at, this.next, scene, this.perf, this.onnote);
-      if (this.onstep) this.onstep(at, this.next, scene);
+      if (this.cue && n % l.bar === 0) { this.hold = this.cue === "song" ? null : this.cue; this.cue = null; if (this.oncue) this.oncue(this.hold || "", n); }
+      const [at, scene] = runStep(this.g, l, this.hex, n, this.next, this, this.onnote);
+      if (this.onstep) this.onstep(at, this.next, scene, n);
       this.step++; this.next += d;
     }
     async tap(tr, row, vel = .85, dur = .3) { await this.wake(); if (this.g.trim.gain.value < .1 || !this.playing) this.g.set(this.g.trim.gain, .8, .005); fire(this.g, this.loop, tr, row, this.ctx.currentTime + .005, dur, vel, 0, 0); }
-    punch(k, on) {
-      this.perf[k] = on; if (!this.g) return; const g = this.g;
-      if (k === "low") g.set(g.lp.frequency, on ? 420 : 20000, .05);
-      if (k === "high") g.set(g.hp.frequency, on ? 1100 : 20, .05);
-      if (k === "echo") { g.set(g.eFb.gain, on ? .9 : this.loop.fx.feedback, .05); g.chans.forEach((c, id) => { const t = this.loop.tracks.find(x => x.id === id); if (t) g.set(c.e.gain, on ? Math.max(.7, t.echo) : t.echo); }); }
-      if (k === "crush") { g.sig.g = ""; g.grit.curve = on ? gritCurve(.5, .92) : null; if (!on) g.apply(this.loop, this.hex); }
-    }
+    punch(k, on) { this.perf[k] = on; this.refresh(); }
   }
   const sceneAt = (l, n, hold) => hold || l.song[Math.floor(n / (l.bar * l.bars)) % l.song.length] || "A";
 
@@ -506,8 +562,8 @@
   async function render(loop, hex, bars, sr = 44100) {
     const l = normalize(loop), d = 60 / l.bpm / 4, steps = bars * l.bar, len = steps * d + 2.5;
     const ctx = new OfflineAudioContext(2, Math.ceil(len * sr), sr), g = new Graph(ctx);
-    g.apply(l, hex);
-    for (let n = 0; n < steps; n++) schedule(g, l, n, .05 + n * d, sceneAt(l, n, null), null, null);
+    const st = {}, e0 = effective(l, 0); g.apply(e0.loop, hex, e0.bend);
+    for (let n = 0; n < steps; n++) runStep(g, l, hex, n, .05 + n * d, st, null);
     g.trim.gain.setValueAtTime(.8, .05 + steps * d + .6); g.trim.gain.linearRampToValueAtTime(0, len - .05);
     return ctx.startRendering();
   }
@@ -613,7 +669,7 @@
     return hslToHex(h + (pt[0] - .5) * .3, s, clamp(l + (.5 - pt[1]) * .5, .06, .94));
   }
 
-  const HW = { strokeColor, MODES, KITS, VOICES, GROOVES, PROGS, SCENES, CHORDS, FX0, P0, NAMES, Player, Graph, normalize, pack, full, slim, newTrack, grow, growPart, rng, hash, render, wav, hexToHsl, hslToHex, tuningFor, toMidi, noteName, rowMidi, sceneAt, clamp, lerp,
+  const HW = { strokeColor, LANE, laneAt, effective, MODES, KITS, VOICES, GROOVES, PROGS, SCENES, CHORDS, FX0, P0, NAMES, Player, Graph, normalize, pack, full, slim, newTrack, grow, growPart, rng, hash, render, wav, hexToHsl, hslToHex, tuningFor, toMidi, noteName, rowMidi, sceneAt, clamp, lerp,
     lightHz: l => xlerp(1500, 18000, clamp(l * 1.25 + .1, 0, 1)) };
   root.HW = HW;
 })(typeof window !== "undefined" ? window : globalThis);
